@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">DashBeat</string>
+    <string name="nav_now_playing">Reproductor</string>
+    <string name="nav_library">Biblioteca</string>
+    <string name="nav_playlists">Listas</string>
+    <string name="nav_favorites">Favoritos</string>
+    <string name="nav_profiles">Perfiles</string>
+    <string name="nav_settings">Ajustes</string>
+    <string name="whos_listening_title">¿Quién escucha hoy?</string>
+    <string name="whos_listening_subtitle">Elige tu perfil para cargar tu música</string>
+    <string name="import_folder_usb">Agregar carpeta / USB</string>
+    <string name="scan_device_library">Buscar toda la música</string>
+    <string name="generate_sample_mix">Crear 3 pistas de prueba</string>
+    <string name="action_play">Reproducir</string>
+    <string name="action_pause">Pausa</string>
+    <string name="action_next">Siguiente</string>
+    <string name="action_previous">Anterior</string>
+    <string name="action_shuffle">Aleatorio</string>
+    <string name="action_close">Cerrar</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_save">Guardar</string>
+    <string name="action_retry">Reintentar</string>
+    <string name="search_placeholder">Buscar canciones, artistas o carpetas...</string>
+    <string name="waiting_for_usb">Esperando memoria USB...</string>
+    <string name="playback_error_generic">No se pudo reproducir esta canción</string>
+    <string name="scan_complete">Escaneo completado</string>
+    <string name="drive_mode_on">MODO AUTO</string>
+    <string name="drive_mode_off">AUTO</string>
+</resources>

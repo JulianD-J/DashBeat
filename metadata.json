@@ -1,0 +1,6 @@
+{
+  "name": "DashBeat",
+  "description": "Offline automotive music player with adaptive album-art color palettes, driver profiles, USB/folder playlist import, and GPU-safe glassmorphism.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

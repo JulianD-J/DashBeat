@@ -310,8 +310,14 @@ class MediaPlaybackService : MediaSessionService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_AERODASH_WAKE_COMMAND) {
-            promoteToForegroundImmediately()
+            val promoted = promoteToForegroundImmediately()
             val payload = AeroDashCommandPayload.fromIntent(intent)
+            val app = application as? DashBeatApplication
+            app?.container?.crashAndAeroLogStore?.recordAeroDashEvent(
+                title = "Wake command: ${payload?.command ?: "null"}",
+                details = "startForeground=${if (promoted) "OK" else "FAIL"} • startId=$startId",
+                isError = !promoted
+            )
             if (payload != null) {
                 handleAeroDashCommand(payload)
             }
@@ -319,8 +325,8 @@ class MediaPlaybackService : MediaSessionService() {
         return super.onStartCommand(intent, flags, startId)
     }
 
-    private fun promoteToForegroundImmediately() {
-        runCatching {
+    private fun promoteToForegroundImmediately(): Boolean {
+        return runCatching {
             ensurePlaybackNotificationChannel()
             val launchIntent = Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -341,7 +347,14 @@ class MediaPlaybackService : MediaSessionService() {
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
             startForeground(IMMEDIATE_NOTIFICATION_ID, notification)
-        }
+        }.onFailure { err ->
+            val app = application as? DashBeatApplication
+            app?.container?.crashAndAeroLogStore?.recordAeroDashEvent(
+                title = "startForeground failed",
+                details = "${err.javaClass.simpleName}: ${err.message}",
+                isError = true
+            )
+        }.isSuccess
     }
 
     fun handleAeroDashCommand(command: String, seekPositionMs: Long = 0L) {
@@ -356,6 +369,10 @@ class MediaPlaybackService : MediaSessionService() {
                 val app = application as? DashBeatApplication
                 val bridge = app?.container?.aeroDashBridge
                 bridge?.recordCommandReceived(payload.command)
+                app?.container?.crashAndAeroLogStore?.recordAeroDashEvent(
+                    title = "Handled command: ${payload.command}",
+                    details = "mediaItems=${exoPlayer?.mediaItemCount ?: 0} • isPlaying=${exoPlayer?.isPlaying == true}"
+                )
                 app?.container?.systemEventFlow?.tryEmit(CockpitSystemEvent.AERODASH_COMMAND_RECEIVED)
 
                 val player = exoPlayer ?: return@post
@@ -367,6 +384,12 @@ class MediaPlaybackService : MediaSessionService() {
                             if (hydrated) {
                                 executePlayerCommand(player, payload, bridge)
                             }
+                        }.onFailure { err ->
+                            app?.container?.crashAndAeroLogStore?.recordAeroDashEvent(
+                                title = "Hydrate queue failed",
+                                details = "${err.javaClass.simpleName}: ${err.message}",
+                                isError = true
+                            )
                         }
                     }
                 } else {

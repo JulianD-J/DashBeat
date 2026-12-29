@@ -2514,4 +2514,91 @@ class ExampleRobolectricTest {
         assertTrue(outline1 is Outline.Rounded || outline1 is Outline.Generic)
         assertTrue(outline2 is Outline.Rounded || outline2 is Outline.Generic)
     }
+
+    @Test
+    fun `CockpitPreferences defaults appLanguageCode to es and persists ES EN toggle and carFastMode`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = CockpitPreferences(context)
+        val initial = prefs.settingsFlow.first()
+        assertEquals("es", initial.appLanguageCode)
+
+        prefs.setAppLanguageCode("en")
+        assertEquals("en", prefs.settingsFlow.first().appLanguageCode)
+
+        prefs.setAppLanguageCode("es")
+        assertEquals("es", prefs.settingsFlow.first().appLanguageCode)
+
+        prefs.setCarFastModeEnabled(true)
+        assertTrue(prefs.settingsFlow.first().carFastModeEnabled)
+        prefs.setCarFastModeEnabled(false)
+        assertFalse(prefs.settingsFlow.first().carFastModeEnabled)
+    }
+
+    @Test
+    fun `SettingsPinGuard only unlocks with PIN 2048`() {
+        assertTrue(com.example.ui.i18n.SettingsPinGuard.verify("2048"))
+        assertFalse(com.example.ui.i18n.SettingsPinGuard.verify("0000"))
+        assertFalse(com.example.ui.i18n.SettingsPinGuard.verify("1234"))
+        assertFalse(com.example.ui.i18n.SettingsPinGuard.verify("2047"))
+        assertFalse(com.example.ui.i18n.SettingsPinGuard.verify(""))
+        assertEquals(4, com.example.ui.i18n.SettingsPinGuard.PIN_LENGTH)
+    }
+
+    @Test
+    fun `AppLanguageSupport resolves localized labels for Spanish and English`() {
+        assertEquals("es", com.example.ui.i18n.AppLanguage.fromCode(null).code)
+        assertEquals("es", com.example.ui.i18n.AppLanguage.fromCode("fr").code)
+        assertEquals("en", com.example.ui.i18n.AppLanguage.fromCode("EN").code)
+
+        assertEquals(
+            "Ajustes",
+            com.example.ui.i18n.tr(com.example.ui.i18n.AppLanguage.ES, "Ajustes", "Settings")
+        )
+        assertEquals(
+            "Settings",
+            com.example.ui.i18n.tr(com.example.ui.i18n.AppLanguage.EN, "Ajustes", "Settings")
+        )
+    }
+
+    @Test
+    fun `CrashAndAeroLogStore persists crashes and AeroDash events caps at 40 and clears`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = com.example.diagnostics.CrashAndAeroLogStore(context)
+        store.clearAll()
+
+        store.recordCrash("main", IllegalStateException("Test Allwinner OOM"))
+        store.recordAeroDashEvent("Wake play broadcast", "action=PLAY")
+        assertEquals(1, store.crashCount)
+        assertEquals(1, store.errorCount)
+        assertEquals(2, store.entries.value.size)
+
+        val report = store.buildFormattedReport(trackCount = 10000, carFastModeActive = true)
+        assertTrue(report.contains("DashBeat Diagnostic Report"))
+        assertTrue(report.contains("Test Allwinner OOM"))
+        assertTrue(report.contains("Wake play broadcast"))
+        assertTrue(report.contains("Tracks=10000"))
+
+        repeat(50) { idx ->
+            store.recordAeroDashEvent("Burst event #$idx", "seq=$idx")
+        }
+        assertEquals(40, store.entries.value.size)
+        val distinctIds = store.entries.value.map { it.id }.toSet()
+        assertEquals(40, distinctIds.size)
+
+        store.clearAll()
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    @Test
+    fun `StartupPerformanceTracker snapshot returns non-negative metrics safely`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val start = com.example.diagnostics.StartupPerformanceTracker.markAppStart()
+        com.example.diagnostics.StartupPerformanceTracker.markAppOnCreateFinished(start)
+        com.example.diagnostics.StartupPerformanceTracker.markActivityOnCreate()
+        val snap = com.example.diagnostics.StartupPerformanceTracker.snapshot(context, carFastModeActive = true)
+        assertTrue(snap.appOnCreateMs >= 0L)
+        assertTrue(snap.totalRamMb >= 0L)
+        assertTrue(snap.availRamMb >= 0L)
+        assertTrue(snap.isCarFastModeActive)
+    }
 }

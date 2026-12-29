@@ -651,6 +651,8 @@ class DashBeatRepository(
     suspend fun setCrossfadeSeconds(seconds: Int) = preferences.setCrossfadeSeconds(seconds)
     suspend fun setReplayGainEnabled(enabled: Boolean) = preferences.setReplayGainEnabled(enabled)
     suspend fun setAmbientEdgeGlowEnabled(enabled: Boolean) = preferences.setAmbientEdgeGlowEnabled(enabled)
+    suspend fun setAppLanguageCode(code: String) = preferences.setAppLanguageCode(code)
+    suspend fun setCarFastModeEnabled(enabled: Boolean) = preferences.setCarFastModeEnabled(enabled)
     suspend fun saveLastPlaybackState(trackUri: String?, positionMs: Long, playlistId: Long? = null) =
         preferences.saveLastPlaybackState(trackUri, positionMs, playlistId)
     suspend fun setShuffleAndRepeat(shuffle: Boolean, repeatMode: Int) =

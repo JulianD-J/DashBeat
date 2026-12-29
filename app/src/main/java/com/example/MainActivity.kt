@@ -147,6 +147,15 @@ import com.example.ui.theme.expressiveBouncyTap
 import com.example.ui.theme.expressiveNeighborMomentum
 import com.example.ui.theme.expressiveSpringScale
 import com.example.ui.theme.rememberExpressiveMorphShape
+import com.example.diagnostics.StartupPerformanceTracker
+import com.example.ui.components.CrashAndAeroLogViewerDialog
+import com.example.ui.components.SettingsPinLockDialog
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.localizedCompactLabel
+import com.example.ui.i18n.localizedLabel
+import com.example.ui.i18n.tr
+import androidx.compose.runtime.CompositionLocalProvider
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -158,6 +167,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        StartupPerformanceTracker.markActivityOnCreate()
         setTheme(R.style.Theme_DashBeat)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -366,6 +376,16 @@ fun DashBeatRoot(viewModel: DashBeatViewModel) {
         launchFolderPickerForProfile(null)
     }
 
+    val appLanguage = AppLanguage.fromCode(settings.appLanguageCode)
+    val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
+    val contextForDiag = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        val dashApp = contextForDiag.applicationContext as? DashBeatApplication
+        StartupPerformanceTracker.markFirstFrameRendered(dashApp?.container?.crashAndAeroLogStore)
+    }
+
+    CompositionLocalProvider(LocalAppLanguage provides appLanguage) {
     DashBeatTheme(
         adaptiveColors = uiState.adaptivePalette,
         nightDimmerEnabled = settings.nightDimmerEnabled,
@@ -387,6 +407,7 @@ fun DashBeatRoot(viewModel: DashBeatViewModel) {
 
         val edgeGlowAlpha by animateFloatAsState(
             targetValue = if (settings.ambientEdgeGlowEnabled &&
+                !settings.carFastModeEnabled &&
                 !settings.nightDimmerEnabled &&
                 !settings.drivingModeEnabled &&
                 playback.isPlaying
@@ -400,7 +421,8 @@ fun DashBeatRoot(viewModel: DashBeatViewModel) {
         AmbientAdaptiveBackdrop(
             blurMode = settings.glassBlurMode,
             isPlaying = playback.isPlaying,
-            bassEnergy = if (settings.visualizerEnabled) visualizerFrame.bassEnergy else 0f
+            bassEnergy = if (settings.visualizerEnabled) visualizerFrame.bassEnergy else 0f,
+            carFastMode = settings.carFastModeEnabled
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -945,6 +967,47 @@ fun DashBeatRoot(viewModel: DashBeatViewModel) {
             )
         }
 
+        if (uiState.showPinLockDialog) {
+            SettingsPinLockDialog(
+                onUnlocked = viewModel::onSettingsPinUnlocked,
+                onDismiss = viewModel::dismissPinLockDialog
+            )
+        }
+
+        if (uiState.showCrashLogDialog) {
+            val shareReportChooserTitle = tr("Compartir reporte", "Share report")
+            val reportClipLabel = tr("Reporte DashBeat", "DashBeat Report")
+            val liveMetrics = remember(diagnosticLogs, settings.carFastModeEnabled) {
+                StartupPerformanceTracker.snapshot(contextForDiag, settings.carFastModeEnabled)
+            }
+            CrashAndAeroLogViewerDialog(
+                logs = diagnosticLogs,
+                metrics = liveMetrics,
+                trackCount = allTracks.size,
+                onCopyReport = {
+                    val report = viewModel.buildDiagnosticReportText()
+                    val cm = contextForDiag.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText(reportClipLabel, report))
+                    viewModel.dismissCrashLogDialog()
+                },
+                onShareReport = {
+                    val report = viewModel.buildDiagnosticReportText()
+                    val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_SUBJECT, "DashBeat Diagnostic Report")
+                        putExtra(android.content.Intent.EXTRA_TEXT, report)
+                    }
+                    runCatching {
+                        contextForDiag.startActivity(
+                            android.content.Intent.createChooser(sendIntent, shareReportChooserTitle)
+                        )
+                    }
+                },
+                onClearLogs = viewModel::clearDiagnosticLogs,
+                onDismiss = viewModel::dismissCrashLogDialog
+            )
+        }
+
         // [6.1] DashBeat Wrapped Modal
         if (uiState.showWrappedDialog && uiState.wrappedStats != null) {
             DashBeatWrappedDialog(
@@ -962,6 +1025,7 @@ fun DashBeatRoot(viewModel: DashBeatViewModel) {
                 onDismiss = viewModel::dismissCleanerDialog
             )
         }
+    }
     }
 }
 
@@ -1004,6 +1068,8 @@ private fun WorkspaceTabContent(
     val speedTelemetry by viewModel.speedTelemetry.collectAsStateWithLifecycle()
     val dislikedTrackIds by viewModel.dislikedTrackIds.collectAsStateWithLifecycle()
     val acousticTaggedCount by viewModel.acousticTaggedCount.collectAsStateWithLifecycle()
+    val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
+    val diagContext = LocalContext.current
 
     AnimatedContent(
         targetState = tab,
@@ -1171,7 +1237,18 @@ private fun WorkspaceTabContent(
                     onOpenWrappedStats = viewModel::openWrappedStats,
                     onOpenDuplicateCleaner = viewModel::runReadOnlyCleanupScan,
                     onExportBrainJson = onExportBrainJson,
-                    onImportBrainJson = onImportBrainJson
+                    onImportBrainJson = onImportBrainJson,
+                    settingsUnlocked = uiState.settingsUnlocked,
+                    diagnosticLogsCount = diagnosticLogs.size,
+                    crashCount = diagnosticLogs.count { it.category == com.example.diagnostics.DiagnosticLogCategory.CRASH },
+                    startupMetrics = remember(diagnosticLogs.size, settings.carFastModeEnabled) {
+                        StartupPerformanceTracker.snapshot(diagContext, settings.carFastModeEnabled)
+                    },
+                    onSetAppLanguageCode = viewModel::setAppLanguageCode,
+                    onSetCarFastModeEnabled = viewModel::setCarFastModeEnabled,
+                    onRequestUnlockSettings = viewModel::requestUnlockSettings,
+                    onLockSettingsNow = viewModel::lockSettingsNow,
+                    onOpenCrashLogViewer = viewModel::openCrashLogDialog
                 )
             }
         }
@@ -1239,7 +1316,7 @@ private fun CockpitTopBar(
                             border = BorderStroke(1.dp, tokens.primaryAccent.copy(alpha = 0.45f))
                         ) {
                             Text(
-                                text = "SIN RED • USB",
+                                text = tr("SIN RED • USB", "OFFLINE • USB"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = tokens.primaryAccent,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -1338,12 +1415,20 @@ private fun CockpitTopBar(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DirectionsCar,
-                                contentDescription = if (drivingMode) "Desactivar modo auto" else "Activar modo auto",
+                                contentDescription = if (drivingMode) {
+                                    tr("Desactivar modo auto", "Disable driving mode")
+                                } else {
+                                    tr("Activar modo auto", "Enable driving mode")
+                                },
                                 tint = if (drivingMode) Color.Black else tokens.primaryAccent,
                                 modifier = Modifier.size(if (drivingMode) 24.dp else 20.dp)
                             )
                             Text(
-                                text = if (drivingMode) "MODO AUTO" else "AUTO",
+                                text = if (drivingMode) {
+                                    tr("MODO AUTO", "DRIVE MODE")
+                                } else {
+                                    tr("AUTO", "DRIVE")
+                                },
                                 style = if (drivingMode) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (drivingMode) Color.Black else tokens.textPrimary,
@@ -1406,7 +1491,11 @@ private fun CockpitTopBar(
                     ) {
                         Icon(
                             imageVector = if (nightDimmer) Icons.Rounded.WbSunny else Icons.Rounded.NightlightRound,
-                            contentDescription = if (nightDimmer) "Desactivar brillo nocturno" else "Activar brillo nocturno",
+                            contentDescription = if (nightDimmer) {
+                                tr("Desactivar brillo nocturno", "Disable night dimmer")
+                            } else {
+                                tr("Activar brillo nocturno", "Enable night dimmer")
+                            },
                             tint = if (nightDimmer) tokens.primaryAccent else tokens.textPrimary,
                             modifier = Modifier.size(if (drivingMode) 28.dp else 24.dp)
                         )
@@ -1450,7 +1539,7 @@ private fun CockpitTopBar(
                         color = tokens.primaryAccent
                     )
                     Text(
-                        text = waiting?.statusText ?: "Esperando memoria USB...",
+                        text = waiting?.statusText ?: tr("Esperando memoria USB...", "Waiting for USB drive..."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = tokens.textPrimary
                     )
@@ -1488,7 +1577,10 @@ private fun CockpitTopBar(
                     ) {
                         Icon(Icons.Rounded.Usb, contentDescription = null, tint = tokens.secondaryAccent)
                         Text(
-                            text = "USB conectado ($usbBannerLabel) — Desliza o importa",
+                            text = tr(
+                                "USB conectado ($usbBannerLabel) — Desliza o importa",
+                                "USB connected ($usbBannerLabel) — Swipe or import"
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.textPrimary,
                             maxLines = 1,
@@ -1496,7 +1588,7 @@ private fun CockpitTopBar(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(onClick = onDismissUsbBanner) { Text("Ocultar") }
+                        TextButton(onClick = onDismissUsbBanner) { Text(tr("Ocultar", "Dismiss")) }
                         Button(
                             onClick = onImportUsbClick,
                             colors = ButtonDefaults.buttonColors(
@@ -1504,7 +1596,7 @@ private fun CockpitTopBar(
                                 contentColor = Color(0xFF080C14)
                             )
                         ) {
-                            Text("Importar USB", fontWeight = FontWeight.Bold)
+                            Text(tr("Importar USB", "Import USB"), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1607,10 +1699,11 @@ private fun WideCockpitRail(
                 verticalArrangement = if (tightVertical) Arrangement.spacedBy(6.dp, Alignment.CenterVertically) else Arrangement.SpaceEvenly,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                val currentLang = LocalAppLanguage.current
                 items.forEachIndexed { index, (tab, icon) ->
                     val selected = effectiveTab == tab
                     CockpitRailButton(
-                        label = tab.label,
+                        label = tab.localizedLabel(currentLang),
                         icon = icon,
                         selected = selected,
                         index = index,
@@ -1732,13 +1825,14 @@ private fun CompactCockpitBottomBar(
     val tokens = LocalCockpitTokens.current
     val drivingMode = tokens.drivingModeActive
     val haptic = LocalHapticFeedback.current
+    val currentLang = LocalAppLanguage.current
     val tabs = listOf(
-        Triple(CockpitTab.PLAYER, Icons.Rounded.Album, "Inicio"),
-        Triple(CockpitTab.LIBRARY, Icons.Rounded.LibraryMusic, "Música"),
-        Triple(CockpitTab.PLAYLISTS, Icons.AutoMirrored.Rounded.QueueMusic, "Listas"),
-        Triple(CockpitTab.FAVORITES, Icons.Rounded.Favorite, "Favs"),
-        Triple(CockpitTab.PROFILES, Icons.Rounded.Person, "Perfil"),
-        Triple(CockpitTab.SETTINGS, Icons.Rounded.Tune, "Ajustes")
+        CockpitTab.PLAYER to Icons.Rounded.Album,
+        CockpitTab.LIBRARY to Icons.Rounded.LibraryMusic,
+        CockpitTab.PLAYLISTS to Icons.AutoMirrored.Rounded.QueueMusic,
+        CockpitTab.FAVORITES to Icons.Rounded.Favorite,
+        CockpitTab.PROFILES to Icons.Rounded.Person,
+        CockpitTab.SETTINGS to Icons.Rounded.Tune
     )
     val selectedIndex = tabs.indexOfFirst { it.first == currentTab }.takeIf { it >= 0 }
     NavigationBar(
@@ -1746,9 +1840,11 @@ private fun CompactCockpitBottomBar(
         contentColor = tokens.textPrimary,
         modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
     ) {
-        tabs.forEachIndexed { index, (tab, icon, compactLabel) ->
+        tabs.forEachIndexed { index, (tab, icon) ->
             val selected = currentTab == tab
             val interactionSource = remember { MutableInteractionSource() }
+            val fullLabel = tab.localizedLabel(currentLang)
+            val compactLabel = tab.localizedCompactLabel(currentLang)
             NavigationBarItem(
                 selected = selected,
                 onClick = {
@@ -1759,7 +1855,7 @@ private fun CompactCockpitBottomBar(
                 icon = {
                     Icon(
                         imageVector = icon,
-                        contentDescription = tab.label,
+                        contentDescription = fullLabel,
                         tint = if (selected) Color.Black else tokens.textPrimary.copy(alpha = 0.88f),
                         modifier = Modifier
                             .size(if (drivingMode) 28.dp else 24.dp)

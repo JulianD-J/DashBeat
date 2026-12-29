@@ -112,7 +112,12 @@ import com.example.playback.AudioFxStatus
 import com.example.playback.SpeedTelemetrySnapshot
 import com.example.playback.VisualizerFrame
 import com.example.ui.components.CockpitGlassCard
+import com.example.ui.components.LockedSettingsBanner
+import com.example.ui.components.SettingsUnlockedStatusBar
 import com.example.ui.components.profileIconForKey
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.tr
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.ExpressiveShapeToken
 import com.example.ui.theme.LocalCockpitTokens
@@ -1118,23 +1123,155 @@ fun CockpitSettingsScreen(
     onOpenWrappedStats: () -> Unit = {},
     onOpenDuplicateCleaner: () -> Unit = {},
     onExportBrainJson: () -> Unit = {},
-    onImportBrainJson: () -> Unit = {}
+    onImportBrainJson: () -> Unit = {},
+    settingsUnlocked: Boolean = false,
+    diagnosticLogsCount: Int = 0,
+    crashCount: Int = 0,
+    startupMetrics: com.example.diagnostics.StartupMetricsSnapshot = com.example.diagnostics.StartupMetricsSnapshot(),
+    onSetAppLanguageCode: (String) -> Unit = {},
+    onSetCarFastModeEnabled: (Boolean) -> Unit = {},
+    onRequestUnlockSettings: () -> Unit = {},
+    onLockSettingsNow: () -> Unit = {},
+    onOpenCrashLogViewer: () -> Unit = {}
 ) {
     val tokens = LocalCockpitTokens.current
+    val currentLang = LocalAppLanguage.current
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "Ajustes de DashBeat",
+            text = tr("Ajustes de DashBeat", "DashBeat Settings"),
             style = MaterialTheme.typography.headlineMedium,
             color = tokens.textPrimary,
-            modifier = Modifier.padding(bottom = 6.dp)
+            modifier = Modifier.padding(bottom = 2.dp)
         )
 
+        // Language, Car Fast Mode & On-Device Diagnostics (ALWAYS UNLOCKED for quick help & troubleshooting)
+        CockpitGlassCard(
+            shape = RoundedCornerShape(26.dp),
+            elevated = true,
+            accentBorderColor = tokens.primaryAccent.copy(alpha = 0.55f)
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Rounded.Speed, contentDescription = null, tint = tokens.primaryAccent)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tr("Idioma, Rendimiento y Diagnóstico", "Language, Speed & Diagnostics"),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            text = tr(
+                                "Español por defecto • Inicio ${startupMetrics.firstFrameTotalMs}ms • RAM ${startupMetrics.availRamMb}/${startupMetrics.totalRamMb} MB",
+                                "Spanish default • Startup ${startupMetrics.firstFrameTotalMs}ms • RAM ${startupMetrics.availRamMb}/${startupMetrics.totalRamMb} MB"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary
+                        )
+                    }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppLanguage.entries.forEach { lang ->
+                        FilterChip(
+                            selected = currentLang == lang,
+                            onClick = { onSetAppLanguageCode(lang.code) },
+                            label = {
+                                Text(
+                                    text = "${lang.shortBadge} • ${lang.label}",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = tokens.primaryAccent,
+                                selectedLabelColor = Color.Black,
+                                labelColor = tokens.textPrimary
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("language_chip_${lang.code}")
+                        )
+                    }
+                }
+
+                SettingToggleRow(
+                    title = tr("Modo rápido para auto (Android 10)", "Car Fast Mode (Android 10)"),
+                    subtitle = tr(
+                        "Desactiva animaciones pesadas de fondo para que el estéreo responda al instante",
+                        "Disables heavy backdrop animations so 4GB head units respond instantaneously"
+                    ),
+                    checked = settings.carFastModeEnabled,
+                    onCheckedChange = onSetCarFastModeEnabled,
+                    modifier = Modifier.testTag("settings_car_fast_mode_toggle")
+                )
+
+                Button(
+                    onClick = onOpenCrashLogViewer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("open_crash_aero_log_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (crashCount > 0) Color(0xFFEF4444) else tokens.secondaryAccent,
+                        contentColor = Color.Black
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = null,
+                        tint = Color.Black,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (crashCount > 0) {
+                            tr(
+                                "Ver fallos y AeroDash ($crashCount fallos • $diagnosticLogsCount eventos)",
+                                "Crash Log & AeroDash ($crashCount crashes • $diagnosticLogsCount events)"
+                            )
+                        } else {
+                            tr(
+                                "Ver registro de fallos y AeroDash ($diagnosticLogsCount)",
+                                "Open Crash Log & AeroDash ($diagnosticLogsCount)"
+                            )
+                        },
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // Visible PIN Lock Status Bar (protects grandfather from accidentally changing advanced settings)
+        if (!settingsUnlocked) {
+            LockedSettingsBanner(
+                title = tr("Ajustes avanzados bloqueados", "Advanced Settings Locked"),
+                subtitle = tr(
+                    "Protegido con PIN para evitar cambios accidentales. Toca aquí para desbloquear.",
+                    "Protected with a 4-digit PIN to prevent accidental changes. Tap to unlock."
+                ),
+                onUnlockClick = onRequestUnlockSettings
+            )
+        } else {
+            SettingsUnlockedStatusBar(onLockNow = onLockSettingsNow)
+        }
+
+        if (settingsUnlocked) {
         // 0. Folder Isolation & Cabin Setup Wizard (Grouped card 0/9)
         CockpitGlassCard(
             shape = expressiveGroupedShape(0, 9, outerRadius = 28.dp, innerRadius = 10.dp),
@@ -1152,26 +1289,35 @@ fun CockpitSettingsScreen(
                     Icon(Icons.Rounded.Folder, contentDescription = null, tint = tokens.primaryAccent)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Carpetas por perfil y Asistente",
+                            text = tr("Carpetas por perfil y Asistente", "Folder Ownership & Setup Wizard"),
                             style = MaterialTheme.typography.titleLarge,
                             color = tokens.textPrimary
                         )
                         Text(
-                            text = "Mantén separada la música de cada persona en el auto",
+                            text = tr(
+                                "Mantén separada la música de cada persona en el auto",
+                                "Keep each person's folders strictly separated"
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.textSecondary
                         )
                     }
                 }
                 SettingToggleRow(
-                    title = "Strict Per-Profile Folder Isolation",
-                    subtitle = "Each cabin profile only sees, shuffles, and voice-searches its own folders",
+                    title = tr("Aislamiento estricto por perfil", "Strict Per-Profile Folder Isolation"),
+                    subtitle = tr(
+                        "Cada perfil solo ve y mezcla sus propias carpetas",
+                        "Each cabin profile only sees, shuffles, and voice-searches its own folders"
+                    ),
                     checked = settings.strictFolderOwnership,
                     onCheckedChange = onSetStrictFolderOwnership
                 )
                 SettingToggleRow(
-                    title = "Scan Entire Device Media Library (Opt-In)",
-                    subtitle = "Off by default so DashBeat only plays your explicitly bound folders",
+                    title = tr("Escaneo completo del dispositivo (opcional)", "Scan Entire Device Media Library (Opt-In)"),
+                    subtitle = tr(
+                        "Opcional para mantener la biblioteca ordenada por carpetas",
+                        "Off by default so DashBeat only plays your explicitly bound folders"
+                    ),
                     checked = settings.allowFullDeviceLibraryScan,
                     onCheckedChange = onSetAllowFullDeviceScan,
                     modifier = Modifier.testTag("settings_opt_in_full_scan_toggle")
@@ -1187,9 +1333,9 @@ fun CockpitSettingsScreen(
                         contentColor = Color(0xFF080C14)
                     )
                 ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF080C14), modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Open Cabin Setup Wizard", fontWeight = FontWeight.Bold)
+                    Text(tr("Abrir asistente", "Open Cabin Setup Wizard"), color = Color(0xFF080C14), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1804,7 +1950,7 @@ fun CockpitSettingsScreen(
                     ) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Delete Default Profiles")
+                        Text(tr("Borrar perfiles", "Delete Default Profiles"))
                     }
                     OutlinedButton(
                         onClick = onRestoreFourSeats,
@@ -1813,13 +1959,14 @@ fun CockpitSettingsScreen(
                     ) {
                         Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Restore 3 Cabin Seats")
+                        Text(tr("Restaurar perfiles", "Restore 3 Cabin Seats"))
                     }
                 }
             }
         }
+        } // end if (settingsUnlocked)
 
-        // 7. Display, Driving Mode & Night Drive (Grouped card 7/9)
+        // 7. Display, Driving Mode & Night Drive (Grouped card 7/9 — safe daily controls always available)
         CockpitGlassCard(
             shape = expressiveGroupedShape(7, 9, outerRadius = 28.dp, innerRadius = 10.dp),
             elevated = true,

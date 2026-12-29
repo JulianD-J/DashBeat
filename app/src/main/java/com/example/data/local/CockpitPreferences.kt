@@ -51,7 +51,9 @@ data class CockpitSettings(
     val allowFullDeviceLibraryScan: Boolean = false,
     val crossfadeSeconds: Int = 0,
     val replayGainEnabled: Boolean = true,
-    val ambientEdgeGlowEnabled: Boolean = true
+    val ambientEdgeGlowEnabled: Boolean = true,
+    val appLanguageCode: String = "es",
+    val carFastModeEnabled: Boolean = (android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.Q)
 )
 
 private val Context.cockpitDataStore: DataStore<Preferences> by preferencesDataStore(name = "dashbeat_prefs")
@@ -84,6 +86,8 @@ class CockpitPreferences(private val context: Context) {
         val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
         val REPLAY_GAIN_ENABLED = booleanPreferencesKey("replay_gain_enabled")
         val AMBIENT_EDGE_GLOW_ENABLED = booleanPreferencesKey("ambient_edge_glow_enabled")
+        val APP_LANGUAGE_CODE = stringPreferencesKey("app_language_code")
+        val CAR_FAST_MODE_ENABLED = booleanPreferencesKey("car_fast_mode_enabled")
     }
 
     val settingsFlow: Flow<CockpitSettings> = context.cockpitDataStore.data.map { prefs ->
@@ -119,7 +123,10 @@ class CockpitPreferences(private val context: Context) {
             allowFullDeviceLibraryScan = prefs[Keys.ALLOW_FULL_DEVICE_SCAN] ?: false,
             crossfadeSeconds = (prefs[Keys.CROSSFADE_SECONDS] ?: 0).coerceIn(0, 6),
             replayGainEnabled = prefs[Keys.REPLAY_GAIN_ENABLED] ?: true,
-            ambientEdgeGlowEnabled = prefs[Keys.AMBIENT_EDGE_GLOW_ENABLED] ?: true
+            ambientEdgeGlowEnabled = prefs[Keys.AMBIENT_EDGE_GLOW_ENABLED] ?: true,
+            appLanguageCode = prefs[Keys.APP_LANGUAGE_CODE] ?: "es",
+            carFastModeEnabled = prefs[Keys.CAR_FAST_MODE_ENABLED]
+                ?: (android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.Q)
         )
     }
 
@@ -233,6 +240,19 @@ class CockpitPreferences(private val context: Context) {
     suspend fun setAmbientEdgeGlowEnabled(enabled: Boolean) {
         context.cockpitDataStore.edit { prefs ->
             prefs[Keys.AMBIENT_EDGE_GLOW_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setAppLanguageCode(code: String) {
+        val safeCode = if (code.equals("en", ignoreCase = true)) "en" else "es"
+        context.cockpitDataStore.edit { prefs ->
+            prefs[Keys.APP_LANGUAGE_CODE] = safeCode
+        }
+    }
+
+    suspend fun setCarFastModeEnabled(enabled: Boolean) {
+        context.cockpitDataStore.edit { prefs ->
+            prefs[Keys.CAR_FAST_MODE_ENABLED] = enabled
         }
     }
 }

@@ -100,6 +100,7 @@ fun AmbientAdaptiveBackdrop(
     isPlaying: Boolean,
     bassEnergy: Float = 0f,
     modifier: Modifier = Modifier,
+    carFastMode: Boolean = Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q,
     content: @Composable BoxScope.() -> Unit
 ) {
     val tokens = LocalCockpitTokens.current
@@ -107,6 +108,7 @@ fun AmbientAdaptiveBackdrop(
     LaunchedEffect(Unit) { firstFrameComplete = true }
 
     val animateOrbs = firstFrameComplete &&
+        !carFastMode &&
         !tokens.drivingModeActive &&
         isPlaying &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.R

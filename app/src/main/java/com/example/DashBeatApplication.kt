@@ -11,6 +11,8 @@ import com.example.data.local.CockpitPreferences
 import com.example.data.local.DashBeatDatabase
 import com.example.data.local.DashBeatRepository
 import com.example.data.local.ProfilePlaybackStateStore
+import com.example.diagnostics.CrashAndAeroLogStore
+import com.example.diagnostics.StartupPerformanceTracker
 import com.example.media.AlbumArtCache
 import com.example.media.DeviceCapabilities
 import com.example.media.LibraryScanner
@@ -34,6 +36,9 @@ enum class CockpitSystemEvent {
 class AppContainer(application: Application) {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    val crashAndAeroLogStore: CrashAndAeroLogStore by lazy {
+        CrashAndAeroLogStore(application)
+    }
     val database: DashBeatDatabase by lazy { DashBeatDatabase.build(application) }
     val preferences: CockpitPreferences by lazy { CockpitPreferences(application) }
     val profileStateStore: ProfilePlaybackStateStore by lazy {
@@ -78,13 +83,23 @@ class DashBeatApplication : Application() {
         private set
 
     override fun onCreate() {
+        val startElapsed = StartupPerformanceTracker.markAppStart()
         super.onCreate()
         container = AppContainer(this)
 
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             Log.e("DashBeatCrashGuard", "Uncaught exception on ${thread.name}", throwable)
+            runCatching { container.crashAndAeroLogStore.recordCrash(thread.name, throwable) }
             defaultHandler?.uncaughtException(thread, throwable)
+        }
+        StartupPerformanceTracker.markAppOnCreateFinished(startElapsed)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        runCatching {
+            StartupPerformanceTracker.markTrimMemory(level, container.crashAndAeroLogStore)
         }
     }
 }

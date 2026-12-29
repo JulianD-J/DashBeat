@@ -140,7 +140,10 @@ data class CockpitUiState(
     val isScanningCleanup: Boolean = false,
     val cleanupScanResult: CleanupScanResult? = null,
     val showTasteManagerDialog: Boolean = false,
-    val actionSheetTrack: TrackEntity? = null
+    val actionSheetTrack: TrackEntity? = null,
+    val settingsUnlocked: Boolean = false,
+    val showPinLockDialog: Boolean = false,
+    val showCrashLogDialog: Boolean = false
 )
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -188,6 +191,8 @@ class DashBeatViewModel(application: Application) : AndroidViewModel(application
     val sleepTimerMinutesRemaining: StateFlow<Int?> = playbackController.sleepTimerMinutesRemaining
     val aeroDashSyncStatus: StateFlow<AeroDashSyncSnapshot> = container.aeroDashBridge.syncStatus
     val speedTelemetry: StateFlow<SpeedTelemetrySnapshot> = container.carSpeedMonitor.snapshot
+    val diagnosticLogs: StateFlow<List<com.example.diagnostics.DiagnosticLogEntry>> =
+        container.crashAndAeroLogStore.entries
     private val profileTrackRatings: StateFlow<List<ProfileTrackRatingEntity>> = settings
         .flatMapLatest { prefs -> repository.observeProfileTrackRatings(prefs.activeProfileId) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -1978,6 +1983,55 @@ class DashBeatViewModel(application: Application) : AndroidViewModel(application
             val cached = artCache.loadArtworkAndPalette(resolvedUri, track.albumArtUri, seed)
             onLoaded(cached.bitmap)
         }
+    }
+
+    fun setAppLanguageCode(code: String) {
+        viewModelScope.launch { repository.setAppLanguageCode(code) }
+    }
+
+    fun setCarFastModeEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setCarFastModeEnabled(enabled) }
+    }
+
+    fun requestUnlockSettings() {
+        _uiState.update { it.copy(showPinLockDialog = true) }
+    }
+
+    fun dismissPinLockDialog() {
+        _uiState.update { it.copy(showPinLockDialog = false) }
+    }
+
+    fun onSettingsPinUnlocked() {
+        _uiState.update { it.copy(settingsUnlocked = true, showPinLockDialog = false) }
+        val isEs = settings.value.appLanguageCode != "en"
+        showBanner(if (isEs) "Ajustes desbloqueados" else "Settings unlocked")
+    }
+
+    fun lockSettingsNow() {
+        _uiState.update { it.copy(settingsUnlocked = false, showPinLockDialog = false) }
+        val isEs = settings.value.appLanguageCode != "en"
+        showBanner(if (isEs) "Ajustes bloqueados con PIN" else "Settings locked with PIN")
+    }
+
+    fun openCrashLogDialog() {
+        _uiState.update { it.copy(showCrashLogDialog = true) }
+    }
+
+    fun dismissCrashLogDialog() {
+        _uiState.update { it.copy(showCrashLogDialog = false) }
+    }
+
+    fun clearDiagnosticLogs() {
+        container.crashAndAeroLogStore.clearAll()
+        val isEs = settings.value.appLanguageCode != "en"
+        showBanner(if (isEs) "Registro limpiado" else "Diagnostic logs cleared")
+    }
+
+    fun buildDiagnosticReportText(): String {
+        return container.crashAndAeroLogStore.buildFormattedReport(
+            trackCount = allTracks.value.size,
+            carFastModeActive = settings.value.carFastModeEnabled
+        )
     }
 
     private fun showBanner(message: String) {

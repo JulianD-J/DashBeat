@@ -96,6 +96,9 @@ import com.example.ui.components.FolderCollageArtwork
 import com.example.ui.components.TrackArtworkThumb
 import com.example.ui.components.formatAudioBadge
 import com.example.ui.components.formatTrackDurationLabel
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.localizedLabel
+import com.example.ui.i18n.tr
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.ExpressiveShapeToken
 import com.example.ui.theme.LocalCockpitTokens
@@ -476,7 +479,7 @@ fun LibraryScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Asistente", color = tokens.textPrimary, style = MaterialTheme.typography.labelMedium)
+                                    Text(tr("Asistente", "Wizard"), color = tokens.textPrimary, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }
@@ -511,8 +514,8 @@ fun LibraryScreen(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
-            placeholder = { Text("Buscar canción, artista, álbum o carpeta...") },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Buscar", tint = tokens.primaryAccent) },
+            placeholder = { Text(tr("Buscar canción, artista, álbum o carpeta...", "Search song, artist, album or folder...")) },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = tr("Buscar", "Search"), tint = tokens.primaryAccent) },
             singleLine = true,
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier
@@ -521,6 +524,7 @@ fun LibraryScreen(
         )
 
         // Filter & Shuffle Row
+        val currentLang = LocalAppLanguage.current
         val selectedFilterIndex = LibraryFilter.entries.indexOf(filter).takeIf { it >= 0 }
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -533,7 +537,7 @@ fun LibraryScreen(
                     onClick = { onFilterChange(item) },
                     label = {
                         Text(
-                            text = item.label,
+                            text = item.localizedLabel(currentLang),
                             style = if (drivingMode) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )

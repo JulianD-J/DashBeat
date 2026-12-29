@@ -39,6 +39,10 @@ class AeroDashCommandReceiver : BroadcastReceiver() {
 
         val app = ctx.applicationContext as? DashBeatApplication
         app?.container?.aeroDashBridge?.recordCommandReceived(payload.command)
+        app?.container?.crashAndAeroLogStore?.recordAeroDashEvent(
+            title = "Broadcast command: ${payload.command}",
+            details = "dynamicReceiver=false • serviceAlive=${activeService != null} • query=${payload.searchQuery.take(40)}"
+        )
 
         if (app != null) {
             when (payload.command) {
